@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#0B1026">
+  <title>Дашборд воронки · Demo Course</title>
+
+  <!-- SDK Telegram грузим первым: app.js рассчитывает на готовый window.Telegram.WebApp -->
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Фирменное свечение фона (декор, для скринридеров скрыто) -->
+  <div class="glow" aria-hidden="true"></div>
+
+  <!-- ================= ЭКРАН 1: первая загрузка (скелетоны) ================= -->
+  <div class="view wrap" id="view-loading" role="status" aria-live="polite">
+    <div class="sk-topbar">
+      <div class="sk-topbar__text">
+        <span class="sk" style="width:110px;height:9px"></span>
+        <span class="sk" style="width:min(230px,70%);height:19px;margin-top:10px"></span>
+        <span class="sk" style="width:150px;height:9px;margin-top:10px"></span>
+      </div>
+      <span class="sk" style="width:96px;height:34px;border-radius:999px;flex:none"></span>
+    </div>
+
+    <div class="sk-kpi">
+      <span class="sk sk-kpi__card"></span>
+      <span class="sk sk-kpi__card"></span>
+      <span class="sk sk-kpi__card"></span>
+      <span class="sk sk-kpi__card"></span>
+    </div>
+
+    <span class="sk sk-block" style="height:190px"></span>
+    <span class="sk sk-block" style="height:150px"></span>
+    <span class="sk sk-block" style="height:220px"></span>
+
+    <p class="visually-hidden">Загружаем статистику воронки…</p>
+  </div>
+
+  <!-- ================= ЭКРАН 2: 403, доступ закрыт =================
+       Никаких подробностей о причине: где живёт список админов, чем отличается
+       вход из Telegram от браузера и как получить доступ — не дело того,
+       кому сюда нельзя. Экран видят только чужие, админ до него не доходит. -->
+  <div class="view wrap screen" id="view-lock" hidden>
+    <div class="screen__box">
+      <div class="screen__icon" aria-hidden="true">🔒</div>
+      <h1 class="screen__title">Доступ запрещён</h1>
+      <p class="screen__text">Вход только для администратора.</p>
+    </div>
+  </div>
+
+  <!-- ================= ЭКРАН 3: сетевая ошибка ================= -->
+  <div class="view wrap screen" id="view-error" hidden>
+    <div class="screen__box">
+      <div class="screen__icon" aria-hidden="true">📡</div>
+      <h1 class="screen__title">Не удалось загрузить данные</h1>
+      <p class="screen__text" id="error-text">Сервер не отвечает.</p>
+      <p class="screen__note">
+        Проверьте, что API поднят: <code>uvicorn api.main:app --port 8000</code>.
+      </p>
+      <button class="btn btn--primary" type="button" id="btn-retry">Повторить</button>
+    </div>
+  </div>
+
+  <!-- ================= ЭКРАН 4: сам дашборд ================= -->
+  <div class="view" id="view-app" hidden>
+
+    <!-- 1. Шапка -->
+    <header class="topbar">
+      <div class="wrap topbar__inner">
+        <div class="topbar__text">
+          <p class="kicker">Дашборд бота</p>
+          <h1 class="topbar__title">Demo Course · воронка</h1>
+          <p class="topbar__meta">
+            <span id="updated-at">обновляется…</span>
+            <span class="topbar__sep" aria-hidden="true">·</span>
+            <span class="topbar__utc" title="Суточные срезы и график по дням считаются на бэкенде в UTC">агрегаты в UTC</span>
+            <span class="chip chip--ghost" id="badge-insecure" hidden>браузер · без initData</span>
+          </p>
+        </div>
+        <button class="btn-refresh" type="button" id="btn-refresh" aria-label="Обновить данные">
+          <span class="btn-refresh__icon" aria-hidden="true">⟳</span>
+          <span class="btn-refresh__label">Обновить</span>
+        </button>
+      </div>
+      <p class="banner" id="banner" role="status" aria-live="polite" hidden></p>
+    </header>
+
+    <main class="wrap">
+
+      <!-- 2. KPI -->
+      <section class="kpi" aria-label="Ключевые метрики">
+        <article class="kpi__card" style="--i:0">
+          <p class="kpi__label">Стартов</p>
+          <p class="kpi__value" id="kpi-started">—</p>
+          <p class="kpi__hint" id="kpi-started-hint">сегодня —</p>
+        </article>
+        <article class="kpi__card" style="--i:1">
+          <p class="kpi__label">Оставили телефон</p>
+          <p class="kpi__value" id="kpi-phone">—</p>
+          <p class="kpi__hint" id="kpi-phone-hint">сегодня —</p>
+        </article>
+        <article class="kpi__card" style="--i:2">
+          <p class="kpi__label">Конверсия</p>
+          <p class="kpi__value kpi__value--gold" id="kpi-conv">—</p>
+          <p class="kpi__hint" id="kpi-conv-hint">старт → телефон</p>
+        </article>
+        <article class="kpi__card" style="--i:3">
+          <p class="kpi__label">Дошли до конца</p>
+          <p class="kpi__value" id="kpi-finish">—</p>
+          <p class="kpi__hint" id="kpi-finish-hint">— от стартов</p>
+        </article>
+      </section>
+
+      <div class="chips" aria-label="Состояние очереди">
+        <span class="chip" id="chip-pending">в очереди —</span>
+        <span class="chip" id="chip-blocked">заблокировали бота —</span>
+        <span class="chip" id="chip-avg">до номера —</span>
+      </div>
+
+      <!-- 3. Воронка -->
+      <section class="card" style="--i:4" aria-labelledby="t-funnel">
+        <div class="card__head">
+          <h2 class="card__title" id="t-funnel">Воронка</h2>
+          <span class="chip chip--gold" id="funnel-summary">сквозная —</span>
+        </div>
+        <ol class="funnel" id="funnel-list"></ol>
+        <p class="card__note">
+          Шаги строятся по данным API: добавили сообщение в <code>funnel.yaml</code> —
+          в воронке само появляется ещё одно.
+        </p>
+      </section>
+
+      <!-- 4. Способ ввода телефона -->
+      <section class="card" style="--i:5" aria-labelledby="t-source">
+        <div class="card__head">
+          <h2 class="card__title" id="t-source">Способ ввода телефона</h2>
+          <span class="chip chip--violet" id="source-summary">вручную —</span>
+        </div>
+
+        <ul class="bars">
+          <li class="bar">
+            <div class="bar__head">
+              <span class="bar__title">📱 Кнопкой</span>
+              <span class="bar__count"><b id="src-contact">—</b><span class="bar__pct" id="src-contact-pct">—</span></span>
+            </div>
+            <div class="bar__track"><div class="bar__fill bar__fill--gold" id="src-contact-bar" style="width:0%"></div></div>
+          </li>
+          <li class="bar">
+            <div class="bar__head">
+              <span class="bar__title">⌨️ Вручную</span>
+              <span class="bar__count"><b id="src-manual">—</b><span class="bar__pct" id="src-manual-pct">—</span></span>
+            </div>
+            <div class="bar__track"><div class="bar__fill" id="src-manual-bar" style="width:0%"></div></div>
+          </li>
+        </ul>
+
+        <div class="stats">
+          <div class="stats__item">
+            <p class="stats__value" id="err-attempts">—</p>
+            <p class="stats__label">неудачных попыток</p>
+          </div>
+          <div class="stats__item">
+            <p class="stats__value" id="err-users">—</p>
+            <p class="stats__label">людей с ошибкой</p>
+          </div>
+          <div class="stats__item">
+            <p class="stats__value" id="err-gaveup">—</p>
+            <p class="stats__label">бросили после ошибки</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. График по дням -->
+      <section class="card" style="--i:6" aria-labelledby="t-chart">
+        <div class="card__head">
+          <h2 class="card__title" id="t-chart">Динамика за 7 дней</h2>
+          <span class="chip chip--ghost">по дням UTC</span>
+        </div>
+        <div class="chart-box">
+          <canvas id="chart-timeline" role="img" aria-label="График стартов и полученных телефонов по дням"></canvas>
+        </div>
+        <p class="card__note" id="chart-fallback" hidden>
+          График недоступен: не загрузилась библиотека Chart.js (нет доступа к CDN).
+          Остальные блоки дашборда работают.
+        </p>
+      </section>
+
+      <!-- 6. Статусы рассылок -->
+      <section class="card" style="--i:7" aria-labelledby="t-messages">
+        <div class="card__head">
+          <h2 class="card__title" id="t-messages">Статусы рассылок</h2>
+        </div>
+        <div class="table-wrap">
+          <table class="table table--messages">
+            <thead>
+              <tr>
+                <th scope="col">ID сообщения</th>
+                <th scope="col">Заголовок</th>
+                <th scope="col" class="num">Отправлено</th>
+                <th scope="col" class="num">В очереди</th>
+                <th scope="col" class="num">Ошибки</th>
+                <th scope="col" class="num">Блок</th>
+              </tr>
+            </thead>
+            <tbody id="messages-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 7. Последние пользователи -->
+      <section class="card" style="--i:8" aria-labelledby="t-users">
+        <div class="card__head">
+          <h2 class="card__title" id="t-users">Последние пользователи</h2>
+          <span class="chip chip--ghost">до 20 строк</span>
+        </div>
+        <div class="table-wrap">
+          <table class="table table--users">
+            <thead>
+              <tr>
+                <th scope="col">Имя</th>
+                <th scope="col">Username</th>
+                <th scope="col">Телефон</th>
+                <th scope="col">Способ</th>
+                <th scope="col">Старт</th>
+                <th scope="col" class="num">Финиш</th>
+              </tr>
+            </thead>
+            <tbody id="users-body"></tbody>
+          </table>
+        </div>
+        <p class="card__note">Телефоны маскируются на бэкенде — полный номер в дашборд не приходит.</p>
+      </section>
+
+      <footer class="footer">
+        Обновление каждые 15 секунд · вкладка в фоне запросы не шлёт
+      </footer>
+    </main>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

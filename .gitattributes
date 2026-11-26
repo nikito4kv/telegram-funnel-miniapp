@@ -1,0 +1,4 @@
+# Единые переводы строк в репозитории: LF везде, включая Windows.
+* text=auto eol=lf
+*.png binary
+*.jpg binary

@@ -1,0 +1,10 @@
+.env
+*.db
+runtime.json
+__pycache__/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.omc/
+.claude/
+*.log
